@@ -20,6 +20,8 @@ enum Mode {
     Status(u16, &'static str),
     /// Read the request, then never answer.
     Hang,
+    /// Health on /health only; /healthz is 404.
+    HealthOnly,
 }
 
 struct Mock {
@@ -93,7 +95,11 @@ fn mock(mode: Mode) -> Mock {
                 let Some((path, body)) = read_request(&mut stream) else {
                     return;
                 };
-                if path == "/healthz" {
+                if matches!(mode, Mode::HealthOnly) && path == "/health" {
+                    respond(&mut stream, 200, "", r#"{"model": "alt-model"}"#);
+                    return;
+                }
+                if path == "/healthz" && !matches!(mode, Mode::HealthOnly) {
                     respond(
                         &mut stream,
                         200,
@@ -115,6 +121,7 @@ fn mock(mode: Mode) -> Mock {
                     }
                     Mode::Status(code, body) => respond(&mut stream, code, "", body),
                     Mode::Hang => std::thread::sleep(Duration::from_secs(10)),
+                    Mode::HealthOnly => respond(&mut stream, 404, "", "not found"),
                 }
             });
         }
@@ -487,6 +494,11 @@ fn config_subcommand() {
 
     let o = ouija(&["--url", "127.0.0.1:1", "config", "--check"]).go();
     assert_eq!(code(&o), 3);
+
+    let alt = mock(Mode::HealthOnly);
+    let o = ouija(&["--url", &alt.url, "config", "--check"]).go();
+    assert_eq!(code(&o), 0);
+    assert!(stdout(&o).contains("server: ok (alt-model)"));
 }
 
 #[test]

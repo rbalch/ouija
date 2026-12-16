@@ -118,7 +118,7 @@ enum Cmd {
     },
     /// Show the resolved settings and where each came from
     Config {
-        /// Also contact the server's /healthz and exit 3 if it is unreachable
+        /// Also contact the server's health endpoint and exit 3 if it is unreachable
         #[arg(long)]
         check: bool,
     },
@@ -315,20 +315,33 @@ fn show_config(
     Ok(0)
 }
 
-/// GET /healthz and return a short description of the server.
+/// GET /healthz, or /health when /healthz is 404, and return a short description of
+/// the server. Servers speaking the same /v1/systemone API differ on the health path.
 fn healthz(s: &Settings) -> Result<String, String> {
-    let url = format!("{}/healthz", spec::normalize_url(&s.url.value));
+    match health_at(s, "/healthz") {
+        Err((404, _)) => health_at(s, "/health"),
+        other => other,
+    }
+    .map_err(|(_, e)| e)
+}
+
+/// GET one health path. Errors carry the HTTP status (0 when the request failed).
+fn health_at(s: &Settings, path: &str) -> Result<String, (u16, String)> {
+    let url = format!("{}{path}", spec::normalize_url(&s.url.value));
     let mut resp = agent(s.timeout.value)
         .get(&url)
         .call()
-        .map_err(|e| format!("request to {url} failed: {e}"))?;
+        .map_err(|e| (0, format!("request to {url} failed: {e}")))?;
     let status = resp.status().as_u16();
     let text = resp
         .body_mut()
         .read_to_string()
-        .map_err(|e| format!("reading response: {e}"))?;
+        .map_err(|e| (0, format!("reading response: {e}")))?;
     if status != 200 {
-        return Err(format!("server returned HTTP {status}: {}", text.trim()));
+        return Err((
+            status,
+            format!("server returned HTTP {status}: {}", text.trim()),
+        ));
     }
     let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
     Ok(v.get("model")

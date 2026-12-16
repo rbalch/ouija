@@ -113,7 +113,7 @@ $ ouija config --check
 server: ok (karpo-decision-31b)
 ```
 
-`ouija config` never contacts the server. With `--check` it also calls `/healthz` and exits 3 if the server is unreachable, which is handy when setting up a fleet of machines.
+`ouija config` never contacts the server. With `--check` it also calls `/healthz` (or `/health` if `/healthz` is 404) and exits 3 if the server is unreachable, which is handy when setting up a fleet of machines.
 
 ## Usage
 
